@@ -257,13 +257,6 @@ const STEPS = [
   { n: 5, label: "Review" },
 ];
 
-/*
-  Demo mode drops the plan step: a demo store runs on sample data and is not
-  billed, so the wizard goes from contact straight to review. The steps keep
-  their numbers (`n`, what `step` holds); only what is shown is renumbered.
-*/
-const stepsFor = (demoMode) => (demoMode ? STEPS.filter((s) => s.n !== 4) : STEPS);
-
 /* The store owner Combo Store writes into the project's records. */
 const EMPTY_CONTACT = { name: "", email: "", phone: "", address: "" };
 
@@ -689,8 +682,8 @@ function SectionHeading({ children, action }) {
   );
 }
 
-function Stepper({ step, demoMode = false }) {
-  const steps = stepsFor(demoMode);
+function Stepper({ step }) {
+  const steps = STEPS;
   return (
     <div className="mb-8 flex items-center">
       {steps.map((s, i) => {
@@ -734,8 +727,8 @@ function Stepper({ step, demoMode = false }) {
   );
 }
 
-function BrandBar({ step, demoMode = false }) {
-  const steps = stepsFor(demoMode);
+function BrandBar({ step }) {
+  const steps = STEPS;
   const shown = steps.findIndex((s) => s.n === step) + 1;
   return (
     <div className="mb-8 flex items-center justify-between gap-4">
@@ -927,13 +920,13 @@ function ConfirmDialog({ title, desc, children, onCancel }) {
   the wizard body would be a new type on every render, so React would unmount
   and remount the whole form - losing focus out of the field being typed into.
 */
-function Shell({ children, step, demoMode = false }) {
+function Shell({ children, step }) {
   return (
     <div
       className="min-h-screen w-full bg-zinc-50 text-zinc-900 antialiased"
       style={FONT_SANS}>
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
-        <BrandBar step={step} demoMode={demoMode} />
+        <BrandBar step={step} />
         {children}
       </div>
     </div>
@@ -948,14 +941,6 @@ export default function ComboshopVercelOnboarding() {
   const [vercelToken, setVercelToken] = useState("");
   const [teamId, setTeamId] = useState("");
   const [framework, setFramework] = useState("nextjs");
-  /*
-    Demo mode: the store deploys with NEXT_PUBLIC_DEMO_MODE=true and runs on
-    sample data with no WordPress behind it (ComboStore's lib/demo), so the
-    WordPress plugins, the server URL and the connection check all drop out,
-    and the domain becomes optional - without one the project stays on the
-    `<project>.vercel.app` address Vercel gives it.
-  */
-  const [demoMode, setDemoMode] = useState(false);
   const [mainDomain, setMainDomain] = useState("");
   /*
     The WordPress host. It follows `server.<mainDomain>` until the operator
@@ -1071,32 +1056,19 @@ export default function ComboshopVercelOnboarding() {
     setApiToken(crypto.randomBytes(32).toString("hex"));
   }, []);
 
-  /*
-    The host the store will answer on: the domain when one is given, else -
-    demo mode only - the project's default Vercel address. Vercel adds a
-    suffix to that address when the name is taken, which is why the deploy
-    reads the real one back once the project exists (`deployedHost`).
-  */
-  const projectSlug = (dbName || "combostore").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "combostore";
-  const storeHost = mainDomain || (demoMode ? `${projectSlug}.vercel.app` : "");
+  /* The host the store will answer on: its domain (`deployedHost` once the project exists). */
+  const storeHost = mainDomain;
   const [deployedHost, setDeployedHost] = useState("");
 
   useEffect(() => {
 
-    /* A demo store has no WordPress: no server URL, and no API_TOKEN, which
-       only ever authenticates the storefront's server-side calls to it. */
-    setDbEnvs(demoMode
-      ? [
-        { key: "NEXT_PUBLIC_STORE_URL", value: storeHost },
-        { key: "NEXT_PUBLIC_DEMO_MODE", value: "true" },
-      ]
-      : [
-        { key: "NEXT_PUBLIC_STORE_URL", value: `${mainDomain}` },
-        { key: "NEXT_PUBLIC_SERVER_URL", value: serverDomain },
-        { key: "API_TOKEN", value: apiToken },
-      ])
+    setDbEnvs([
+      { key: "NEXT_PUBLIC_STORE_URL", value: `${mainDomain}` },
+      { key: "NEXT_PUBLIC_SERVER_URL", value: serverDomain },
+      { key: "API_TOKEN", value: apiToken },
+    ])
 
-  }, [demoMode, storeHost, mainDomain, serverDomain, apiToken]);
+  }, [mainDomain, serverDomain, apiToken]);
 
   const [logs, setLogs] = useState([]);
   const [deploying, setDeploying] = useState(false);
@@ -1145,8 +1117,7 @@ export default function ComboshopVercelOnboarding() {
   const goStep2 = () => {
     const next = {};
     if (!vercelToken.trim()) next.vercelToken = "A Vercel API token is required.";
-    /* Optional in demo mode: the store can run on its Vercel address. */
-    if (!demoMode && !mainDomain.trim()) next.mainDomain = "Enter the domain this store will run on.";
+    if (!mainDomain.trim()) next.mainDomain = "Enter the domain this store will run on.";
     setErrors(next);
     if (Object.keys(next).length) return;
     setStep(2);
@@ -1175,8 +1146,7 @@ export default function ComboshopVercelOnboarding() {
 
 
 
-    /* No plan step in demo mode. */
-    setStep(demoMode ? 5 : 4);
+    setStep(4);
   };
 
   const buildEnvPayload = (envs) =>
@@ -1211,7 +1181,6 @@ export default function ComboshopVercelOnboarding() {
       `Project:    ${dbName || "combostore"}`,
       `Repository: ${DASHBOARD_REPO}`,
       ...(storeHost ? [`Domain:     ${storeHost}`] : []),
-      ...(demoMode ? ["Mode:       demo (sample data, no WordPress server)"] : []),
       `Generated:  ${new Date().toISOString()}`,
       /*
         The contact goes in as comments rather than variables: the store owner
@@ -1256,9 +1225,7 @@ export default function ComboshopVercelOnboarding() {
           ]
           : []),
       "",
-      demoMode
-        ? "Demo mode: any username and password signs in to /dashboard."
-        : "Keep this file private - it contains the store's API token.",
+      "Keep this file private - it contains the store's API token.",
     ]);
 
   const envFileName = `${(dbName || "combostore")
@@ -1350,24 +1317,6 @@ export default function ComboshopVercelOnboarding() {
         if (!dbDomRes.ok) throw new Error(`Domain: ${dbDomData.error?.message || JSON.stringify(dbDomData)}`);
         addLog(`${mainDomain} assigned`, "ok");
         setDeployedHost(mainDomain);
-      } else {
-        /*
-          Demo mode without a domain: the store lives on the project's own
-          `.vercel.app` address. Read it back rather than assuming
-          `<name>.vercel.app` - Vercel suffixes it when that name is taken. A
-          failed read is not fatal; the guess is shown instead.
-        */
-        let host = `${dbData.name || projectSlug}.vercel.app`;
-        try {
-          const listRes = await fetch(`https://api.vercel.com/v9/projects/${dbData.id}/domains${teamParam}`, { headers });
-          const listData = await listRes.json();
-          const vercelDomain = (listData?.domains || []).find((d) => /\.vercel\.app$/i.test(d?.name || ""));
-          if (vercelDomain?.name) host = vercelDomain.name;
-        } catch {
-          /* Keep the guess. */
-        }
-        addLog(`No custom domain — demo store will run on ${host}`, "ok");
-        setDeployedHost(host);
       }
       addLog("All done", "ok");
 
@@ -1390,7 +1339,7 @@ export default function ComboshopVercelOnboarding() {
 
 
 
-    var postData = JSON.stringify({ ...contact, domain: storeHost, project: dbName, demo_mode: demoMode });
+    var postData = JSON.stringify({ ...contact, domain: storeHost, project: dbName });
 
     console.log('create_project 1');
     console.log(postData);
@@ -1537,9 +1486,8 @@ export default function ComboshopVercelOnboarding() {
   /* Run the check when step 2 opens so the operator does not have to ask for
      it, and leave a failed result alone until they retry by hand. */
   useEffect(() => {
-    /* A demo store has no WordPress to reach. */
-    if (step === 2 && wpStatus === "idle" && !demoMode) combo_store_connection();
-  }, [step, wpStatus, demoMode, combo_store_connection]);
+    if (step === 2 && wpStatus === "idle") combo_store_connection();
+  }, [step, wpStatus, combo_store_connection]);
 
 
 
@@ -1868,7 +1816,7 @@ export default function ComboshopVercelOnboarding() {
       deploy that quietly ships a paid plan nobody paid for is the kind of bug
       a later edit to the navigation would introduce in silence.
     */
-    if (!demoMode && !canLeavePlanStep) {
+    if (!canLeavePlanStep) {
       setStep(4);
       return;
     }
@@ -1898,7 +1846,6 @@ export default function ComboshopVercelOnboarding() {
     setDeployed(false);
     setDeploying(false);
     setVercelToken("");
-    setDemoMode(false);
     setDeployedHost("");
     setMainDomain("");
     setServerHost("");
@@ -1951,15 +1898,8 @@ export default function ComboshopVercelOnboarding() {
             Project deployed
           </h1>
           <p className="mt-1.5 text-sm text-zinc-500">
-            {mainDomain
-              ? <>The Vercel project is live and {mainDomain} is assigned.</>
-              : <>The Vercel project is live on {liveHost}.</>}
+            The Vercel project is live and {mainDomain} is assigned.
           </p>
-          {demoMode && (
-            <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
-              Demo mode — sample data, sign in to the dashboard with any username and password
-            </p>
-          )}
           {planChoice ? (
             <>
               <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
@@ -1974,7 +1914,7 @@ export default function ComboshopVercelOnboarding() {
                 </p>
               )}
             </>
-          ) : demoMode ? null : (
+          ) : (
             <p className="mt-3 text-xs text-zinc-500">
               No plan chosen — one can be picked later from the dashboard.
             </p>
@@ -2000,17 +1940,10 @@ export default function ComboshopVercelOnboarding() {
             />
           </div>
 
-          {mainDomain ? (
-            <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-3 text-xs leading-relaxed text-amber-900">
-              DNS still has to point at Vercel before these resolve. Vercel shows
-              the exact records on the project's Domains tab.
-            </div>
-          ) : (
-            <div className="mt-4 rounded-xl bg-zinc-50 px-3.5 py-3 text-xs leading-relaxed text-zinc-600">
-              These work as soon as the first build finishes - no DNS needed. A
-              custom domain can be added later on the project's Domains tab.
-            </div>
-          )}
+          <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-3 text-xs leading-relaxed text-amber-900">
+            DNS still has to point at Vercel before these resolve. Vercel shows
+            the exact records on the project's Domains tab.
+          </div>
         </Card>
 
         <div className="flex flex-wrap justify-end gap-2.5">
@@ -2095,7 +2028,7 @@ export default function ComboshopVercelOnboarding() {
 
   /* ── Main wizard ── */
   return (
-    <Shell step={step} demoMode={demoMode}>
+    <Shell step={step}>
 
       {/* Step 1 — Credentials & domain */}
       {step === 1 && (
@@ -2104,41 +2037,17 @@ export default function ComboshopVercelOnboarding() {
             Deploy ComboStore to Vercel
           </h1>
           <p className="mb-7 text-sm text-zinc-500">
-            One project, created from your GitHub repo and wired to your domain.
+            One project, created from your GitHub repo and wired to your domain.{" "}
+            <a
+              href="/onboard/cloudflare"
+              className="font-medium text-emerald-700 hover:underline">
+              Deploy to Cloudflare instead →
+            </a>
           </p>
 
-          <Stepper demoMode={demoMode} step={1} />
+          <Stepper step={1} />
 
           <Card>
-            <label htmlFor="demo-mode" className="flex cursor-pointer items-start gap-3">
-              <input
-                id="demo-mode"
-                type="checkbox"
-                checked={demoMode}
-                onChange={(e) => {
-                  setDemoMode(e.target.checked);
-                  /* A demo store is not billed: forget a plan picked but not paid for. */
-                  if (e.target.checked && !subscription) setPlan("");
-                  if (errors.mainDomain) setErrors((p) => ({ ...p, mainDomain: "" }));
-                }}
-                className="mt-1 size-4 shrink-0 cursor-pointer accent-emerald-600"
-              />
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-zinc-900">
-                  Demo mode
-                </span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">
-                  Deploy with sample products, orders and customers and no
-                  WordPress server. Anyone can sign in to the dashboard with any
-                  username and password, and changes reset on reload. The
-                  domain is optional - without one the store runs on its
-                  Vercel address.
-                </span>
-              </span>
-            </label>
-          </Card>
-
-          {!demoMode && <Card>
             <CardHead
               icon={Server}
               tone="zinc"
@@ -2165,7 +2074,7 @@ export default function ComboshopVercelOnboarding() {
                 </a>
               ))}
             </div>
-          </Card>}
+          </Card>
 
           <Card>
             <CardHead
@@ -2253,14 +2162,11 @@ export default function ComboshopVercelOnboarding() {
               icon={Globe}
               tone="violet"
               title="Main domain"
-              desc={demoMode
-                ? `Optional in demo mode - leave it empty to use ${projectSlug}.vercel.app.`
-                : "The root domain your customer's store will run on."}
+              desc="The root domain your customer's store will run on."
             />
 
             <FieldLabel htmlFor="main-domain">
               Domain name
-              {demoMode && <span className="font-normal text-zinc-400"> (optional)</span>}
             </FieldLabel>
             <input
               id="main-domain"
@@ -2276,8 +2182,7 @@ export default function ComboshopVercelOnboarding() {
             />
             <FieldError>{errors.mainDomain}</FieldError>
 
-            {/* A demo store has no WordPress, so no server field. */}
-            {!demoMode && <>
+            <>
               <div className="mt-4 flex items-center justify-between">
                 <FieldLabel htmlFor="server-url">Server URL</FieldLabel>
                 {serverHostEdited && (
@@ -2307,16 +2212,14 @@ export default function ComboshopVercelOnboarding() {
                 Where WordPress runs. Generated from the domain - change it if the
                 server lives somewhere else.
               </p>
-            </>}
+            </>
 
             {storeHost && !errors.mainDomain && (
               <div className="mt-4 space-y-2 rounded-xl bg-zinc-50 p-3.5">
                 {[
                   { icon: Store, label: "Storefront", value: storeHost },
                   { icon: LayoutDashboard, label: "Dashboard", value: `${storeHost}/dashboard` },
-                  demoMode
-                    ? { icon: Server, label: "Server", value: "none", hint: "demo data" }
-                    : { icon: Server, label: "Server", value: serverDomain, hint: "WordPress" },
+                  { icon: Server, label: "Server", value: serverDomain, hint: "WordPress" },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center gap-2.5 text-xs">
                     <row.icon size={13} className="shrink-0 text-zinc-400" />
@@ -2355,20 +2258,9 @@ export default function ComboshopVercelOnboarding() {
             storefront and the dashboard.
           </p>
 
-          <Stepper demoMode={demoMode} step={2} />
+          <Stepper step={2} />
 
-          {demoMode && (
-            <Card>
-              <CardHead
-                icon={Server}
-                tone="violet"
-                title="Demo mode - no WordPress needed"
-                desc="The store runs on built-in sample data, so there is no server to connect to. NEXT_PUBLIC_DEMO_MODE is set below."
-              />
-            </Card>
-          )}
-
-          {!demoMode && <Card>
+          <Card>
             <CardHead
               icon={Server}
               title="WordPress connection"
@@ -2515,7 +2407,7 @@ export default function ComboshopVercelOnboarding() {
                 </div>
               </div>
             )}
-          </Card>}
+          </Card>
 
           <Card>
             <div className="mb-5 flex flex-wrap items-start gap-3">
@@ -2537,13 +2429,8 @@ export default function ComboshopVercelOnboarding() {
                 </a>
               </div>
               <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-700">
-                {mainDomain ? "main domain" : "vercel.app"}
+                main domain
               </span>
-              {demoMode && (
-                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
-                  demo mode
-                </span>
-              )}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -2560,7 +2447,7 @@ export default function ComboshopVercelOnboarding() {
                 <FieldLabel htmlFor="assigned-domain">Assigned domain</FieldLabel>
                 <input
                   id="assigned-domain"
-                  value={mainDomain || `${storeHost} (Vercel default)`}
+                  value={mainDomain}
                   readOnly
                   className={INPUT_READONLY}
                 />
@@ -2616,7 +2503,7 @@ export default function ComboshopVercelOnboarding() {
           </Card>
 
           <div className="flex flex-wrap items-center justify-end gap-2.5">
-            {wpStatus !== "ok" && !demoMode && (
+            {wpStatus !== "ok" && (
               <p className="mr-auto text-xs text-zinc-500">
                 Verify the WordPress connection to continue.
               </p>
@@ -2648,7 +2535,7 @@ export default function ComboshopVercelOnboarding() {
             written into the downloadable env file.
           </p>
 
-          <Stepper demoMode={demoMode} step={3} />
+          <Stepper step={3} />
 
           <Card>
             <CardHead
@@ -2718,7 +2605,7 @@ export default function ComboshopVercelOnboarding() {
               goStep4()
               create_project()
             }} className={BTN_PRIMARY}>
-              {demoMode ? "Review" : "Plan"}
+              Plan
               <ArrowRight size={15} />
             </button>
           </div>
@@ -2737,7 +2624,7 @@ export default function ComboshopVercelOnboarding() {
             checkout, and that has to finish before the review.
           </p>
 
-          <Stepper demoMode={demoMode} step={4} />
+          <Stepper step={4} />
 
           <Card>
             <SectionHeading
@@ -3166,7 +3053,7 @@ export default function ComboshopVercelOnboarding() {
             Vercel API.
           </p>
 
-          <Stepper demoMode={demoMode} step={5} />
+          <Stepper step={5} />
 
           <Card className="!bg-zinc-950 !border-zinc-800">
             <SectionHeading>
@@ -3178,10 +3065,10 @@ export default function ComboshopVercelOnboarding() {
                 { k: "Repository", v: DASHBOARD_REPO },
                 { k: "Storefront", v: storeHost },
                 { k: "Dashboard", v: `${storeHost}/dashboard` },
-                { k: "Server", v: demoMode ? "none — demo mode, sample data" : serverDomain },
+                { k: "Server", v: serverDomain },
                 { k: "Framework", v: framework || "auto-detect" },
                 { k: "Variables", v: `${buildEnvPayload(dbEnvs).length} injected` },
-                ...(demoMode ? [] : [{ k: "Plan", v: planSummary || "none chosen" }]),
+                { k: "Plan", v: planSummary || "none chosen" },
                 ...(subscription
                   ? [
                     {
@@ -3298,10 +3185,7 @@ export default function ComboshopVercelOnboarding() {
             <SectionHeading>WHAT WILL HAPPEN</SectionHeading>
             <ul className="space-y-3">
               {[
-                mainDomain
-                  ? <>Create the project from <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">{DASHBOARD_REPO}</code> and assign it to <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">{mainDomain}</code></>
-                  : <>Create the project from <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">{DASHBOARD_REPO}</code> on its Vercel address, <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">{storeHost}</code> (Vercel adds a suffix if that name is taken)</>,
-                ...(demoMode ? ["Run in demo mode: sample data, no WordPress, any username and password signs in"] : []),
+                <>Create the project from <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">{DASHBOARD_REPO}</code> and assign it to <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">{mainDomain}</code></>,
                 <>Serve the storefront at <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">/</code> and the dashboard at <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">/dashboard</code> from that one project</>,
                 "Inject the environment variables before the first build",
                 "Vercel triggers the initial deployment automatically on creation",
@@ -3318,7 +3202,7 @@ export default function ComboshopVercelOnboarding() {
           </Card>
 
           <div className="flex justify-end gap-2.5">
-            <button type="button" onClick={() => setStep(demoMode ? 3 : 4)} className={BTN_SECONDARY}>
+            <button type="button" onClick={() => setStep(4)} className={BTN_SECONDARY}>
               <ArrowLeft size={15} />
               Back
             </button>
